@@ -643,7 +643,7 @@ class Game:
                 player.hp = min(player.max_hp, player.hp + heart.heal)
                 self.sfx.play("heal")
                 self.effects.append(CoinBurst(heart.rect.centerx, heart.rect.centery,
-                                              label="+1", color=(255, 120, 138)))
+                                              label="+1"*2, color=(255, 120, 138)))
 
         # Шипы
         if player.alive and player.invuln_timer <= 0:
@@ -1022,7 +1022,6 @@ class Game:
         offset = (-camera, 0)
         self.draw_background(self.level, settings.LEVEL_DIM_ALPHA.get(self.level, 0),
                              camera)
-
         for wall in self.walls:
             rect = wall.rect.move(offset)
             if rect.right > -BLOCK and rect.left < LOGICAL_WIDTH + BLOCK:
@@ -1064,6 +1063,29 @@ class Game:
             effect.draw(self.canvas, self.font, offset)
 
         self.draw_darkness()
+
+        # Предупреждение поверх балки, вместе с заливкой и окантовкой
+        if self.boss is not None:
+            warning_rect = pygame.Rect(0, 0, 440, 42)
+            warning_rect.center = (LOGICAL_WIDTH // 2,125)
+
+            draw_panel(
+                self.canvas,
+                warning_rect,
+                fill=(35, 10, 8, 225),
+                border=(190, 65, 35),
+                thickness=2,
+                highlight=False
+            )
+
+            self.font.draw(
+                self.canvas,
+                "ОСТОРОЖНО! ПЕЩЕРА РУШИТСЯ!",
+                warning_rect.center,
+                anchor="center",
+                color=(255, 115, 65),
+                shadow=True
+            )
 
         if self.near_lever is not None:
             lever = self.near_lever

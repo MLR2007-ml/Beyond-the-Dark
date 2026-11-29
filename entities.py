@@ -743,13 +743,105 @@ def skeleton_frames():
     return _skeleton_frames_cache
 
 
+
+_skeleton_custom_frames_cache = None
+
+def skeleton_custom_frames():
+    """Загружает три пользовательские анимации скелета из PNG."""
+    global _skeleton_custom_frames_cache
+    if _skeleton_custom_frames_cache is not None:
+        return _skeleton_custom_frames_cache
+
+    groups = {
+        "idle": ("idle", 3),
+        "walk": ("walk", 4),
+        "attack": ("attack", 3),
+    }
+    target_h = max(1, int(settings.SKELETON_HEIGHT))
+    raw = {}
+    max_w = 1
+    max_heights = {}
+
+    # Сначала обрезаем прозрачные поля и загружаем исходные кадры.
+    for kind, (folder, count) in groups.items():
+        raw[kind] = []
+        for number in range(1, count + 1):
+            path = os.path.join(
+                settings.ASSETS_DIR, "skeleton_custom", folder,
+                f"{number:02d}.png"
+            )
+            image = pygame.image.load(path).convert_alpha()
+            bounds = image.get_bounding_rect()
+            if bounds.width <= 0 or bounds.height <= 0:
+                continue
+            raw[kind].append(image.subsurface(bounds).copy())
+
+    # Для атаки используем единый коэффициент масштаба, рассчитанный
+    # по первому кадру. Иначе поднятый топор во втором кадре уменьшает
+    # самого скелета при подгонке каждого изображения по высоте.
+    attack_reference_h = (
+        raw["attack"][0].get_height()
+        if raw.get("attack") else target_h
+    )
+    attack_scale = target_h / max(1, attack_reference_h)
+
+    scaled = {}
+    for kind, frames in raw.items():
+        scaled[kind] = []
+        for frame in frames:
+            if kind == "attack":
+                scale = attack_scale
+            else:
+                scale = target_h / frame.get_height()
+            size = (
+                max(1, round(frame.get_width() * scale)),
+                max(1, round(frame.get_height() * scale)),
+            )
+            scaled_frame = pygame.transform.smoothscale(frame, size)
+            scaled[kind].append(scaled_frame)
+            max_w = max(max_w, scaled_frame.get_width())
+        max_heights[kind] = max(
+            (frame.get_height() for frame in scaled[kind]),
+            default=target_h
+        )
+
+    # Общая ширина и отдельная высота холста для каждого типа анимации.
+    # Все кадры выравниваются по нижней точке, чтобы скелет не подпрыгивал.
+    prepared = {}
+    for kind, frames in scaled.items():
+        prepared[kind] = []
+        canvas_h = max_heights[kind]
+        for frame in frames:
+            canvas = pygame.Surface((max_w, canvas_h), pygame.SRCALPHA)
+            canvas.blit(
+                frame,
+                ((max_w - frame.get_width()) // 2,
+                 canvas_h - frame.get_height())
+            )
+            prepared[kind].append(canvas)
+
+    def tint(frame):
+        result = frame.copy()
+        result.fill(_SKELETON_HURT_TINT, special_flags=pygame.BLEND_RGB_MULT)
+        return result
+
+    _skeleton_custom_frames_cache = {}
+    for facing in (1, -1):
+        suffix = "right" if facing > 0 else "left"
+        for kind, frames in prepared.items():
+            oriented = frames if facing > 0 else [
+                pygame.transform.flip(f, True, False) for f in frames
+            ]
+            _skeleton_custom_frames_cache[(suffix, kind)] = oriented
+            _skeleton_custom_frames_cache[(suffix + "_flash", kind)] = [
+                tint(f) for f in oriented
+            ]
+    return _skeleton_custom_frames_cache
+
 class Skeleton:
     """Скелет-воин пещеры: патрулирует, догоняет и бьёт топором."""
 
-    # Кадры спрайт-листа: 0 — шаг вперёд, 1 — замах, 2 — удар, 3 — стойка
-    IDLE_POSE = 3
-    WALK_POSES = (0, 3)
-    ATTACK_POSES = (1, 2, 3)
+    # Скорость переключения кадров трёх PNG-анимаций.
     IDLE_TICKS = 14
     WALK_TICKS = 8
 
@@ -766,6 +858,9 @@ class Skeleton:
         self.on_ground = False
         self.attack_timer = 0
         self.attack_cooldown = 0
+        # После столкновения со стеной некоторое время отходим от неё,
+        # чтобы не пытаться снова идти в то же препятствие.
+        self.wall_avoid_timer = 0
         self.hurt_timer = 0
         self.dead = False
         self.death_timer = 0
@@ -779,23 +874,13 @@ class Skeleton:
 
     # --- Отрисовка ---
     def _poses(self, facing, flash=False):
-        """Раскладывает кадры спрайт-листа по состояниям."""
-        bank = skeleton_frames()
-        key = ("left" if facing < 0 else "right") + ("_flash" if flash else "")
-        sheet = bank.get(key) or []
-        if not sheet:
-            image = _fallback_skeleton()
-            if facing < 0:
-                image = pygame.transform.flip(image, True, False)
-            return {"idle": [image], "walk": [image], "attack": [image]}
-
-        def pick(index):
-            return sheet[min(index, len(sheet) - 1)]
-
+        """Возвращает idle/walk/attack из присланных PNG."""
+        bank = skeleton_custom_frames()
+        side = "left" if facing < 0 else "right"
+        suffix = side + ("_flash" if flash else "")
         return {
-            "idle": [pick(self.IDLE_POSE)],
-            "walk": [pick(index) for index in self.WALK_POSES],
-            "attack": [pick(index) for index in self.ATTACK_POSES],
+            kind: bank[(suffix, kind)]
+            for kind in ("idle", "walk", "attack")
         }
 
     # --- Бой ---
@@ -824,6 +909,17 @@ class Skeleton:
             return pygame.Rect(self.rect.right, self.rect.y + 4, 46, 34)
         return pygame.Rect(self.rect.left - 46, self.rect.y + 4, 46, 34)
 
+    # --- Обнаружение игрока ---
+    def _has_line_of_sight(self, player, walls):
+        """Скелет замечает игрока только если между ними нет стены."""
+        if player is None:
+            return False
+
+        # Проверяем луч примерно на уровне туловища, а не по полу.
+        start = (self.rect.centerx, self.rect.top + self.rect.height // 3)
+        end = (player.rect.centerx, player.rect.top + player.rect.height // 3)
+        return not any(wall.rect.clipline(start, end) for wall in walls)
+
     # --- Логика ---
     def update(self, player, walls):
         self.anim += 1
@@ -833,6 +929,8 @@ class Skeleton:
             self.hurt_timer -= 1
         if self.attack_cooldown > 0:
             self.attack_cooldown -= 1
+        if self.wall_avoid_timer > 0:
+            self.wall_avoid_timer -= 1
 
         if self.dead:
             self.death_timer += 1
@@ -840,11 +938,21 @@ class Skeleton:
             return
 
         dx = 0
-        player_ok = player is not None and player.alive and self.wake_timer <= 0
+        player_ok = (
+            player is not None
+            and player.alive
+            and self.wake_timer <= 0
+            and self._has_line_of_sight(player, walls)
+        )
         if player_ok:
             dx = player.rect.centerx - self.rect.centerx
 
-        if player_ok and abs(dx) < settings.SKELETON_DETECT_RANGE:
+        # Пока скелет просыпается после старта уровня, он стоит на месте,
+        # поэтому проигрывается анимация ожидания (idle), а не патруль.
+        if self.wake_timer > 0:
+            self.vel_x = 0.0
+        elif (player_ok and self.wall_avoid_timer <= 0
+              and abs(dx) < settings.SKELETON_DETECT_RANGE):
             self.facing = 1 if dx > 0 else -1
             if abs(dx) > settings.SKELETON_ATTACK_RANGE:
                 self.vel_x = self.facing * settings.SKELETON_CHASE_SPEED
@@ -866,12 +974,22 @@ class Skeleton:
                 self.attack_timer = 0
                 self.attack_cooldown = settings.SKELETON_ATTACK_COOLDOWN
 
-        # не сходим с уступа в пропасть
-        if self.on_ground and self.vel_x != 0 and walls:
-            probe = pygame.Rect(self.rect.centerx + (6 if self.vel_x > 0 else -10),
-                                self.rect.bottom, 4, 8)
-            if not any(probe.colliderect(wall.rect) for wall in walls):
+        # Не позволяем скелету сходить с края в пропасть.
+        # Проверяем опору именно под передней ногой, а не рядом с центром:
+        # мост попадёт в walls/solids только после того, как полностью опустится.
+        if self.on_ground and self.vel_x != 0:
+            if self.vel_x > 0:
+                probe_x = self.rect.right + 1
+            else:
+                probe_x = self.rect.left - 5
+            probe = pygame.Rect(probe_x, self.rect.bottom, 4, 7)
+            has_floor_ahead = any(probe.colliderect(solid.rect) for solid in walls)
+            if not has_floor_ahead:
+                # Останавливаемся у края и разворачиваемся. Небольшая пауза
+                # не даёт режиму преследования снова направить скелета в пропасть.
                 self.vel_x = 0.0
+                self.facing *= -1
+                self.wall_avoid_timer = max(self.wall_avoid_timer, 40)
 
         self._physics(walls)
         if self.rect.top > settings.SCREEN_HEIGHT + 120:   # упал в пропасть
@@ -888,12 +1006,13 @@ class Skeleton:
             kind = "attack"
             frames = self.frames[self.facing][kind]
             windup = settings.SKELETON_ATTACK_WINDUP
+            active_end = windup + 10
             if self.attack_timer < windup:
-                index = 0            # замах: топор поднят над головой
-            elif self.attack_timer <= windup + 10:
-                index = 1            # удар: топор в земле + дуга (активные кадры)
+                index = 0
+            elif self.attack_timer <= active_end:
+                index = 1
             else:
-                index = 2            # возврат в стойку
+                index = 2
             index = min(index, len(frames) - 1)
         elif abs(self.vel_x) > 0.2:
             kind = "walk"
@@ -911,12 +1030,20 @@ class Skeleton:
 
     def _physics(self, walls):
         self.rect.x += int(self.vel_x)
+        hit_wall = False
         for wall in walls:
             if self.rect.colliderect(wall.rect):
                 if self.vel_x > 0:
                     self.rect.right = wall.rect.left
+                    hit_wall = True
                 elif self.vel_x < 0:
                     self.rect.left = wall.rect.right
+                    hit_wall = True
+        if hit_wall:
+            # Разворачиваемся и временно не преследуем игрока через препятствие.
+            self.facing *= -1
+            self.vel_x = 0.0
+            self.wall_avoid_timer = 24
 
         self.vel_y = min(15.0, self.vel_y + 0.7)
         self.rect.y += int(self.vel_y)

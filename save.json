@@ -1,23 +1,7 @@
 {
-  "levels": {
-    "1": {
-      "coins": 0,
-      "total": 0,
-      "stars": 0
-    },
-    "2": {
-      "coins": 0,
-      "total": 0,
-      "stars": 0
-    },
-    "3": {
-      "coins": 0,
-      "total": 0,
-      "stars": 0
-    }
-  },
+  "levels": {},
   "audio": {
-    "music": 1.0,
-    "sfx": 0.05
+    "music": 0.5,
+    "sfx": 0.7
   }
 }

@@ -1,8 +1,8 @@
 # settings.py
 import os
 
-SCREEN_WIDTH = 800
-SCREEN_HEIGHT = 600
+SCREEN_WIDTH = 1366
+SCREEN_HEIGHT = 768
 FPS = 60
 
 # Расширенный диапазон разрешений до 1920x1080
@@ -51,20 +51,24 @@ BOSS_IMAGE = os.path.join(ASSETS_DIR, "boss", "boss_dragon.png")
 BOSS_ATTACK_FRAMES = [
     os.path.join(ASSETS_DIR, "boss", f"attack_{i}.png") for i in range(1, 9)
 ]
-BOSS_HEIGHT = 200                    # ~2 высоты игрока: босс, но не перекрывает арену
+BOSS_HEIGHT = 400                    # высота спрайта дракона в пикселях
 BOSS_GROUND_OFFSET = 0               # низ спрайта заходит на плиту пола — лапы стоят, а не парят
-BOSS_MAX_HP = 480                    # 12 ударов мечом вместо 25
+BOSS_MAX_HP = 300                    # 12 ударов мечом вместо 25
 BOSS_CHASE_SPEED = 1.2
 BOSS_FLAME_RANGE = 185               # ближе этого — атака пламенем, дальше — скалы
-BOSS_ATTACK_COOLDOWN = 130           # тиков между атаками
-BOSS_TELEGRAPH_TICKS = 40            # сколько висит "!" перед атакой
+BOSS_ATTACK_COOLDOWN = 45            # короткая перезарядка, если игрок далеко
+BOSS_TELEGRAPH_TICKS = 8             # короткая подготовка: дракон почти сразу дышит огнём
 BOSS_FLAME_TICKS = 60
 BOSS_RECOVER_TICKS = 34
 BOSS_CONTACT_DAMAGE = 1
 
 # --- СКАЛЫ БОССА (вместо фаерболов) ---
 # Один спрайт-сталактит: белый фон вырезается при загрузке (boss.py).
-ROCK_IMAGE = os.path.join(ASSETS_DIR, "stalactites", "big.jpg")
+ROCK_IMAGES = {
+    "small": os.path.join(ASSETS_DIR, "stalactites", "small.png"),
+    "medium": os.path.join(ASSETS_DIR, "stalactites", "medium.png"),
+    "big": os.path.join(ASSETS_DIR, "stalactites", "big.png"),
+}
 # Высота сталактита в пикселях; ширина считается по пропорциям спрайта.
 ROCK_SIZES = {"small": 64, "medium": 84, "big": 108}
 ROCK_GRAVITY = 0.55
@@ -74,7 +78,7 @@ ROCK_COUNT = 2                       # сколько глыб падает за
 ROCK_DAMAGE = 1
 
 # --- ХИЛКИ ---
-HEART_HEAL = 1
+HEART_HEAL = 2
 
 # --- ФОНЫ УРОВНЕЙ ---
 BACKGROUNDS = {
