@@ -65,7 +65,7 @@ Beyond-the-Dark/                 # корень репозитория
 ```powershell
 py -m venv .venv
 .venv\Scripts\python.exe -m pip install -r requirements.txt
-.venv\Scripts\python.exe .\Beyond-the-Dark\main.py
+.venv\Scripts\python.exe .\main.py
 ```
 
 При повторных запусках достаточно последней строки.
@@ -79,7 +79,7 @@ sudo apt update
 sudo apt install -y python3-full
 python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
-.venv/bin/python Beyond-the-Dark/main.py
+.venv/bin/python main.py
 ```
 
 При повторных запусках тоже достаточно последней строки.
